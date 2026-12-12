@@ -7,11 +7,11 @@ type Theme = "light" | "dark";
 
 const STORAGE_KEY = "puntuando-theme";
 
-function applyTheme(next: Theme) {
+export function applyTheme(next: Theme) {
   document.documentElement.dataset.theme = next;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", next === "dark" ? "#0B1511" : "#F4F7F2");
+    meta.setAttribute("content", next === "dark" ? "#1C1411" : "#FFF8E9");
   }
   const appleBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (appleBar) {

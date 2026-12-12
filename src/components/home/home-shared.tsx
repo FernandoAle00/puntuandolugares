@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * Home model and small building blocks shared by HomeMobile and HomeDesktop.
- * PocketGuide owns all state and passes it down as a HomeModel.
- */
-
 import {
   Check,
   ChevronDown,
@@ -22,10 +17,9 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { accentCssVar } from "@/components/place-sheet";
+import { applyTheme } from "@/components/theme-toggle";
 import type { AccentColor, MealType, ServiceType } from "@/db/schema";
 import {
-  formatScore,
-  formatVisitDate,
   SERVICE_LABELS,
   SERVICE_TYPES,
   type GroupSummary,
@@ -36,7 +30,7 @@ import {
 
 export type SectionKey = ServiceType | "repeat";
 
-/** Everything a variant needs: state, derived lists and actions, all owned by PocketGuide. */
+/** PocketGuide owns the data, filters and actions for the guide. */
 export interface HomeModel {
   currentUser: { id: string; name: string; accentColor: AccentColor };
   groups: GroupSummary[];
@@ -57,7 +51,6 @@ export interface HomeModel {
   pendingCount: number;
   gapCount: number;
   visiblePlaces: PlaceWithRatings[];
-  groupPlaces: PlaceWithRatings[];
   pickedPlace: PlaceWithRatings | null;
   canSpin: boolean;
   spin: () => void;
@@ -79,7 +72,6 @@ export interface HomeModel {
 export interface SectionItem {
   key: SectionKey;
   label: string;
-  short: string;
   icon: LucideIcon;
   count: number;
 }
@@ -90,23 +82,15 @@ const SECTION_ICONS: Record<ServiceType, LucideIcon> = {
   ice_cream: IceCreamCone,
 };
 
-const SECTION_SHORT: Record<SectionKey, string> = {
-  dine_in: "Salir",
-  delivery: "Pedir",
-  ice_cream: "Helado",
-  repeat: "Repetir",
-};
-
 export function sectionItems(m: HomeModel): SectionItem[] {
   return [
     ...SERVICE_TYPES.map((type) => ({
       key: type,
       label: SERVICE_LABELS[type],
-      short: SECTION_SHORT[type],
       icon: SECTION_ICONS[type],
       count: m.serviceCounts[type],
     })),
-    { key: "repeat", label: "A repetir", short: SECTION_SHORT.repeat, icon: Repeat, count: m.repeatCount },
+    { key: "repeat", label: "A repetir", icon: Repeat, count: m.repeatCount },
   ];
 }
 
@@ -134,108 +118,41 @@ export function nextOrderPhotosOf(place: PlaceWithRatings): PlacePhotoEntry[] {
   return place.photos.filter((p) => p.kind === "next_order");
 }
 
-export function regularPhotosOf(place: PlaceWithRatings): PlacePhotoEntry[] {
-  return place.photos.filter((p) => p.kind !== "next_order");
-}
-
-export interface ReviewItem {
-  id: string;
-  userName: string;
-  userAccent: AccentColor;
-  dish: string;
-  note: string;
-  dateLabel: string;
-}
-
-/** Visit entries with text, falling back to legacy rating notes. */
-export function reviewItemsOf(place: PlaceWithRatings): ReviewItem[] {
-  const fromVisits = place.visits.flatMap((visit) =>
-    visit.entries
-      .filter((e) => e.dish.trim() || e.note.trim())
-      .map((e) => ({
-        id: e.id,
-        userName: e.userName,
-        userAccent: e.userAccent,
-        dish: e.dish.trim(),
-        note: e.note.trim(),
-        dateLabel: formatVisitDate(visit.visitedAt),
-      })),
-  );
-  if (fromVisits.length > 0) return fromVisits;
-  return place.ratings
-    .filter((r) => r.note.trim())
-    .map((r) => ({
-      id: r.id,
-      userName: r.userName,
-      userAccent: r.userAccent,
-      dish: "",
-      note: r.note.trim(),
-      dateLabel: "",
-    }));
-}
-
-/** Inline "Fer 9,5  Juli 9" in each member's accent color. */
-export function UserScores({ place, className = "" }: { place: PlaceWithRatings; className?: string }) {
-  if (place.ratings.length === 0) return null;
+export function GroupSelect({ m }: { m: HomeModel }) {
   return (
-    <span className={`tabular inline-flex flex-wrap gap-x-2.5 ${className}`}>
-      {place.ratings.map((r) => (
-        <span key={r.id} style={{ color: accentCssVar(r.userAccent) }}>
-          {r.userName} {formatScore(r.score)}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/** Native select for the active group, with a "new group" escape hatch. */
-export function GroupSelect({ m, className = "" }: { m: HomeModel; className?: string }) {
-  return (
-    <label className={`relative inline-flex min-w-0 items-center ${className}`}>
-      <span className="sr-only">Grupo</span>
+    <label className="font-display relative flex min-w-0 cursor-pointer items-center gap-2 text-lg font-extrabold tracking-tight text-(--badge-bg) focus-within:outline-2 md:text-2xl">
+      <svg className="size-8 shrink-0 md:size-9" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="19.5" fill="currentColor" />
+        <path d="M12 9v7a4 4 0 0 0 8 0V9m-4 0v22m11 0V9c-3 3-4 8-4 13h4"
+          transform="rotate(16 20 20)" fill="none" stroke="var(--badge-fg)" strokeWidth="2.2"
+          strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className="truncate">{m.activeGroup?.name ?? "Grupo"}</span>
+      <ChevronDown className="size-4 shrink-0" />
       <select
+        aria-label="Grupo"
         value={m.activeGroup?.id ?? ""}
-        onChange={(e) => {
-          if (e.target.value === "__new") {
-            m.openSocial("groups");
-            return;
-          }
-          const next = m.groups.find((g) => g.id === e.target.value);
-          if (next) m.selectGroup(next);
+        className="absolute inset-0 size-full cursor-pointer text-base opacity-0"
+        onChange={(event) => {
+          const id = event.target.value;
+          if (id === "__new") return m.openSocial("groups");
+          const group = m.groups.find((g) => g.id === id);
+          if (group) m.selectGroup(group);
         }}
-        className="font-display max-w-full cursor-pointer appearance-none truncate bg-transparent pr-6 font-bold tracking-tight outline-none"
-        style={{ color: "var(--fg)", backgroundColor: "var(--bg)" }}
       >
         {m.groups.map((g) => (
           <option key={g.id} value={g.id}>
-            {g.isPersonal ? `${g.name} (solo yo)` : `${g.name} (${g.members.length})`}
+            {g.name} ({g.isPersonal ? "solo yo" : g.members.length})
           </option>
         ))}
         <option value="__new">Nuevo grupo…</option>
       </select>
-      <ChevronDown
-        className="pointer-events-none absolute right-0 h-4 w-4"
-        style={{ color: "var(--fg-muted)" }}
-        aria-hidden="true"
-      />
     </label>
   );
 }
 
 function readTheme(): "light" | "dark" {
   return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-}
-
-function writeTheme(next: "light" | "dark") {
-  document.documentElement.dataset.theme = next;
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", next === "dark" ? "#0B1511" : "#F4F7F2");
-  try {
-    localStorage.setItem("puntuando-theme", next);
-  } catch {
-    // Private mode: theme still applies for this visit.
-  }
 }
 
 /** Overflow menu: friends, refresh, theme and sign out behind one button. */
@@ -282,7 +199,7 @@ export function OverflowMenu({ m, align = "right" }: { m: HomeModel; align?: "le
       icon: theme === "dark" ? Sun : Moon,
       onSelect: () => {
         const next = theme === "dark" ? "light" : "dark";
-        writeTheme(next);
+        applyTheme(next);
         setTheme(next);
       },
     },
@@ -293,12 +210,12 @@ export function OverflowMenu({ m, align = "right" }: { m: HomeModel; align?: "le
     <details ref={ref} className="relative">
       <summary
         aria-label="Más opciones"
-        className="icon-btn pressable relative inline-flex size-10 cursor-pointer list-none items-center justify-center md:size-9 [&::-webkit-details-marker]:hidden"
+        className="pressable relative inline-flex size-11 cursor-pointer list-none items-center justify-center [&::-webkit-details-marker]:hidden"
       >
         <MoreHorizontal className="h-5 w-5" />
         {m.pendingReqCount > 0 && (
           <span
-            className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2"
+            className="absolute top-1 right-1 h-3 w-3 rounded-full border-2"
             style={{ backgroundColor: "var(--chip-active-bg)", borderColor: "var(--bg)" }}
             aria-label={`${m.pendingReqCount} solicitudes`}
           />

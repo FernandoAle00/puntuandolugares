@@ -8,18 +8,15 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AddPlaceModal } from "@/components/add-place-modal";
-import { HomeDesktop } from "@/components/home/home-desktop";
-import { HomeMobile } from "@/components/home/home-mobile";
-import type { HomeModel } from "@/components/home/home-shared";
+import { Home } from "@/components/home/home";
+import type { HomeModel, SectionKey } from "@/components/home/home-shared";
 import { PlaceSheet } from "@/components/place-sheet";
 import { SocialSheet } from "@/components/social-sheet";
 import type { AccentColor, MealType, ServiceType } from "@/db/schema";
 import { authClient } from "@/lib/auth-client";
 import {
-  computeGap,
   filterAndSortPlaces,
   isPendingPlace,
-  pickRandomPending,
   pickRandomPlace,
   type GroupSummary,
   type PlacePhotoEntry,
@@ -27,8 +24,6 @@ import {
   type SocialSnapshot,
   type ViewMode,
 } from "@/lib/domain";
-
-type SectionKey = ServiceType | "repeat";
 
 interface CurrentUser {
   id: string;
@@ -59,6 +54,7 @@ export function PocketGuide({
   const [social, setSocial] = useState<SocialSnapshot>(initialSocial);
   const [section, setSection] = useState<SectionKey>("dine_in");
   const [mode, setMode] = useState<ViewMode>("ranking");
+  const [autoSelectMode, setAutoSelectMode] = useState(false);
   const [meal, setMeal] = useState<MealType | "all">("all");
   const [query, setQuery] = useState("");
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
@@ -156,7 +152,7 @@ export function PocketGuide({
   const showGapTab = Boolean(
     activeGroup && !activeGroup.isPersonal && activeGroup.members.length >= 2,
   );
-  const effectiveMode: ViewMode = !showGapTab && mode === "gap" ? "ranking" : mode;
+  const requestedMode = !showGapTab && mode === "gap" ? "ranking" : mode;
 
   const groupPlaces = useMemo(
     () => (activeGroupId ? places.filter((p) => p.groupId === activeGroupId) : []),
@@ -183,45 +179,27 @@ export function PocketGuide({
   const isRepeatSection = section === "repeat";
   const activeServiceType: ServiceType = isRepeatSection ? "dine_in" : section;
 
-  const servicePlaces = useMemo(
-    () => (isRepeatSection ? repeatPlaces : groupPlaces.filter((p) => p.serviceType === section)),
-    [groupPlaces, repeatPlaces, isRepeatSection, section],
-  );
+  const lists = useMemo(() => {
+    const filters = { meal, query, onlyRepeat: isRepeatSection, serviceType: isRepeatSection ? undefined : activeServiceType };
+    const ranking = filterAndSortPlaces(groupPlaces, { ...filters, mode: "ranking" });
+    return {
+      ranking,
+      pending: isRepeatSection ? [] : filterAndSortPlaces(groupPlaces, { ...filters, mode: "pending" }),
+      gap: showGapTab && !isRepeatSection ? filterAndSortPlaces(groupPlaces, { ...filters, mode: "gap" }) : [],
+    };
+  }, [groupPlaces, activeServiceType, isRepeatSection, showGapTab, meal, query]);
 
-  const ratedCount = useMemo(
-    () => servicePlaces.filter((p) => !isPendingPlace(p)).length,
-    [servicePlaces],
-  );
-  const pendingCount = servicePlaces.length - ratedCount;
-  const gapCount = useMemo(
-    () => servicePlaces.filter((p) => computeGap(p.ratings) !== null).length,
-    [servicePlaces],
-  );
-
-  const visiblePlaces = useMemo(
-    () =>
-      filterAndSortPlaces(groupPlaces, {
-        mode: effectiveMode,
-        meal,
-        serviceType: isRepeatSection ? undefined : section,
-        onlyRepeat: isRepeatSection,
-        query,
-      }),
-    [groupPlaces, effectiveMode, meal, isRepeatSection, section, query],
-  );
+  // Al buscar, mostrar coincidencias de la otra pestaña si la actual queda vacía.
+  let effectiveMode = requestedMode;
+  if (autoSelectMode && !lists[requestedMode].length) {
+    if (lists.ranking.length) effectiveMode = "ranking";
+    else if (lists.pending.length) effectiveMode = "pending";
+  }
 
   const pickScopeKey = activeGroupId ? `${activeGroupId}:${section}` : null;
-
-  const pickedPlace = useMemo(() => {
-    if (!pickScopeKey) return null;
-    const savedId = pickedByScope[pickScopeKey];
-    if (isRepeatSection) {
-      const exact = repeatPlaces.find((p) => p.id === savedId);
-      return exact ?? repeatPlaces[0] ?? null;
-    }
-    const exact = servicePlaces.find((p) => p.id === savedId && isPendingPlace(p));
-    return exact ?? servicePlaces.find(isPendingPlace) ?? null;
-  }, [pickScopeKey, pickedByScope, isRepeatSection, repeatPlaces, servicePlaces]);
+  const candidates = isRepeatSection ? lists.ranking : lists.pending;
+  const savedPick = pickScopeKey ? pickedByScope[pickScopeKey] : undefined;
+  const pickedPlace = candidates.find((p) => p.id === savedPick) ?? candidates[0] ?? null;
 
   const selectedPlace = useMemo(
     () => places.find((p) => p.id === selectedPlaceId) ?? null,
@@ -230,18 +208,26 @@ export function PocketGuide({
 
   function handleSpinRandom() {
     if (!pickScopeKey) return;
-    const next = isRepeatSection
-      ? pickRandomPlace(repeatPlaces, pickedPlace?.id)
-      : pickRandomPending(servicePlaces, pickedPlace?.id);
+    const next = pickRandomPlace(candidates, pickedPlace?.id);
     if (next) {
       setPickedByScope((prev) => ({ ...prev, [pickScopeKey]: next.id }));
     }
   }
 
+  function changeSection(next: SectionKey) {
+    setSection(next);
+    setMeal("all");
+    setQuery("");
+    setAutoSelectMode(false);
+    setMode("ranking");
+    window.scrollTo(0, 0);
+  }
+
   function handleCreated(created: PlaceWithRatings) {
     setPlaces((prev) => [created, ...prev]);
-    setSection(created.serviceType);
+    changeSection(created.serviceType);
     if (isPendingPlace(created)) {
+      setMode("pending");
       const scopeKey = `${created.groupId}:${created.serviceType}`;
       setPickedByScope((prev) => ({ ...prev, [scopeKey]: created.id }));
     }
@@ -257,19 +243,14 @@ export function PocketGuide({
 
   function handleSelectGroup(group: GroupSummary) {
     setActiveGroupId(group.id);
-    if ((group.isPersonal || group.members.length < 2) && mode === "gap") {
-      setMode("ranking");
-    }
+    changeSection("dine_in");
   }
 
   function handleGroupCreated(created: GroupSummary) {
     setGroups((prev) =>
       [...prev, created].sort((a, b) => Number(a.isPersonal) - Number(b.isPersonal)),
     );
-    setActiveGroupId(created.id);
-    if ((created.isPersonal || created.members.length < 2) && mode === "gap") {
-      setMode("ranking");
-    }
+    handleSelectGroup(created);
     setSocialModal((prev) => ({ ...prev, open: false }));
   }
 
@@ -347,23 +328,29 @@ export function PocketGuide({
     activeGroup,
     selectGroup: handleSelectGroup,
     section,
-    setSection,
+    setSection: changeSection,
     mode: effectiveMode,
-    setMode,
+    setMode: (next) => {
+      setAutoSelectMode(false);
+      setMode(next);
+    },
     showGapTab,
     meal,
     setMeal,
     query,
-    setQuery,
+    setQuery: (text) => {
+      setAutoSelectMode(!!text.trim() && !isRepeatSection);
+      setQuery(text);
+      window.scrollTo(0, 0);
+    },
     serviceCounts,
     repeatCount: repeatPlaces.length,
-    ratedCount,
-    pendingCount,
-    gapCount,
-    visiblePlaces,
-    groupPlaces,
+    ratedCount: lists.ranking.length,
+    pendingCount: lists.pending.length,
+    gapCount: lists.gap.length,
+    visiblePlaces: isRepeatSection ? lists.ranking : lists[effectiveMode],
     pickedPlace,
-    canSpin: isRepeatSection ? repeatPlaces.length > 1 : pendingCount > 1,
+    canSpin: candidates.length > 1,
     spin: handleSpinRandom,
     openPlace: setSelectedPlaceId,
     openAdd: () => setAddOpen(true),
@@ -378,13 +365,7 @@ export function PocketGuide({
 
   return (
     <main>
-      {/* One layout per form factor; both read the same model. */}
-      <div className="md:hidden">
-        <HomeMobile m={homeModel} />
-      </div>
-      <div className="hidden md:block">
-        <HomeDesktop m={homeModel} />
-      </div>
+      <Home m={homeModel} />
 
       <PlaceSheet
         place={selectedPlace}

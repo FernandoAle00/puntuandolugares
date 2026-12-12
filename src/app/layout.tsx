@@ -1,18 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, Rubik } from "next/font/google";
+import { DM_Sans, Fraunces } from "next/font/google";
 import { PwaRegister } from "@/components/pwa-register";
 import "./globals.css";
 
-const rubik = Rubik({
+const fraunces = Fraunces({
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
+  axes: ["opsz"],
   variable: "--font-display",
   display: "swap",
 });
 
-const plusJakarta = Plus_Jakarta_Sans({
+const dmSans = DM_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
   display: "swap",
 });
@@ -45,7 +44,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
-  themeColor: "#F4F7F2",
+  themeColor: "#FFF8E9",
 };
 
 const themeInitScript = `
@@ -55,7 +54,7 @@ const themeInitScript = `
     var theme = saved === "dark" ? "dark" : "light";
     document.documentElement.dataset.theme = theme;
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#0B1511" : "#F4F7F2");
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#1C1411" : "#FFF8E9");
     var appleBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
     if (appleBar) appleBar.setAttribute("content", theme === "dark" ? "black-translucent" : "default");
   } catch (e) {
@@ -74,7 +73,7 @@ export default function RootLayout({
       lang="es"
       data-theme="light"
       suppressHydrationWarning
-      className={`${rubik.variable} ${plusJakarta.variable}`}
+      className={`${fraunces.variable} ${dmSans.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />

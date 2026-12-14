@@ -515,8 +515,7 @@ async function seedPlaces(
       firstVisitId ??= v.visitId;
       for (const [j, take] of rest.entries()) {
         assertOk(
-          await upsertVisitEntry(placeId, v.visitId, ids[first.by], {
-            userId: ids[take.by],
+          await upsertVisitEntry(placeId, v.visitId, ids[take.by], {
             dish: take.dish ?? "",
             note: take.note ?? "",
             scores: scores(take.score, i + j + 1),

@@ -29,7 +29,11 @@ export async function PUT(request: Request, context: RouteContext) {
   }
 
   const { id, visitId } = await context.params;
-  const result = await upsertVisitEntry(id, visitId, session.user.id, parsed.data);
+  const { userId, ...entry } = parsed.data;
+  if (userId !== undefined && userId !== session.user.id) {
+    return NextResponse.json({ error: "Solo podés guardar tu propio puntaje" }, { status: 403 });
+  }
+  const result = await upsertVisitEntry(id, visitId, session.user.id, entry);
   if (result.status === "not_found") {
     return NextResponse.json({ error: "Visita no encontrada" }, { status: 404 });
   }
@@ -47,8 +51,11 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   const { id, visitId } = await context.params;
-  const targetUserId = new URL(request.url).searchParams.get("userId") || undefined;
-  const result = await deleteVisitEntry(id, visitId, session.user.id, targetUserId);
+  const targetUserId = new URL(request.url).searchParams.get("userId");
+  if (targetUserId !== null && targetUserId !== session.user.id) {
+    return NextResponse.json({ error: "Solo podés borrar tu propio puntaje" }, { status: 403 });
+  }
+  const result = await deleteVisitEntry(id, visitId, session.user.id);
   if (result.status === "not_found") {
     return NextResponse.json({ error: "Visita no encontrada" }, { status: 404 });
   }

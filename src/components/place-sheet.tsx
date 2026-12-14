@@ -30,7 +30,6 @@ import {
   SERVICE_FULL_LABELS,
   SERVICE_LABELS,
   SERVICE_TYPES,
-  type GroupMemberSummary,
   type PlacePhotoEntry,
   type PlaceVisit,
   type PlaceWithRatings,
@@ -58,7 +57,6 @@ interface PlaceSheetProps {
   currentUserId: string;
   currentUserName: string;
   currentUserAccent: AccentColor;
-  groupMembers: readonly GroupMemberSummary[];
   onClose: () => void;
   onUpdated: (place: PlaceWithRatings) => void;
   onDeleted: (placeId: string) => void;
@@ -69,7 +67,6 @@ export function PlaceSheet({
   currentUserId,
   currentUserName,
   currentUserAccent,
-  groupMembers,
   onClose,
   onUpdated,
   onDeleted,
@@ -93,13 +90,7 @@ export function PlaceSheet({
   });
   const [newVisitNote, setNewVisitNote] = useState("");
 
-  // Per-visit entry editor state (supports editing any member of the group)
-  const [editingTarget, setEditingTarget] = useState<{
-    visitId: string;
-    userId: string;
-    userName: string;
-    userAccent: AccentColor;
-  } | null>(null);
+  const [editingVisitId, setEditingVisitId] = useState<string | null>(null);
   const [entryDish, setEntryDish] = useState("");
   const [entryScores, setEntryScores] = useState<ScoreBreakdown>({
     ...DEFAULT_SCORE_BREAKDOWN,
@@ -137,7 +128,7 @@ export function PlaceSheet({
     setNewVisitDish("");
     setNewVisitScores({ ...DEFAULT_SCORE_BREAKDOWN });
     setNewVisitNote("");
-    setEditingTarget(null);
+    setEditingVisitId(null);
     setEntryLegacyHint(null);
     setEditingDateVisitId(null);
     setConfirmDeleteVisitId(null);
@@ -267,17 +258,9 @@ export function PlaceSheet({
     });
   }
 
-  function startEditingEntry(
-    visit: PlaceVisit,
-    target: { userId: string; userName: string; userAccent: AccentColor },
-  ) {
-    const existing = visit.entries.find((e) => e.userId === target.userId);
-    setEditingTarget({
-      visitId: visit.id,
-      userId: target.userId,
-      userName: target.userName,
-      userAccent: target.userAccent,
-    });
+  function startEditingEntry(visit: PlaceVisit) {
+    const existing = visit.entries.find((entry) => entry.userId === currentUserId);
+    setEditingVisitId(visit.id);
     setEntryDish(existing?.dish ?? "");
     setEntryScores(
       existing?.scores ? { ...existing.scores } : { ...DEFAULT_SCORE_BREAKDOWN },
@@ -326,15 +309,14 @@ export function PlaceSheet({
   }
 
   async function handleSaveEntry() {
-    if (!place || !editingTarget) return;
+    if (!place || !editingVisitId) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/places/${place.id}/visits/${editingTarget.visitId}/entry`, {
+      const res = await fetch(`/api/places/${place.id}/visits/${editingVisitId}/entry`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userId: editingTarget.userId,
           dish: entryDish,
           scores: entryScores,
           note: entryNote,
@@ -351,7 +333,7 @@ export function PlaceSheet({
         return;
       }
       onUpdated(data.place);
-      setEditingTarget(null);
+      setEditingVisitId(null);
       setEntryLegacyHint(null);
       setBusy(false);
     } catch {
@@ -361,11 +343,11 @@ export function PlaceSheet({
   }
 
   async function handleDeleteEntry() {
-    if (!place || !editingTarget) return;
+    if (!place || !editingVisitId) return;
     setBusy(true);
     setError(null);
     try {
-      const url = `/api/places/${place.id}/visits/${editingTarget.visitId}/entry?userId=${encodeURIComponent(editingTarget.userId)}`;
+      const url = `/api/places/${place.id}/visits/${editingVisitId}/entry`;
       const res = await fetch(url, {
         method: "DELETE",
       });
@@ -380,7 +362,7 @@ export function PlaceSheet({
         return;
       }
       onUpdated(data.place);
-      setEditingTarget(null);
+      setEditingVisitId(null);
       setBusy(false);
     } catch {
       setError("Error de conexión");
@@ -441,7 +423,7 @@ export function PlaceSheet({
       }
       onUpdated(data.place);
       setConfirmDeleteVisitId(null);
-      if (editingTarget?.visitId === visitId) setEditingTarget(null);
+      if (editingVisitId === visitId) setEditingVisitId(null);
       setBusy(false);
     } catch {
       setError("Error de conexión");
@@ -1180,27 +1162,8 @@ export function PlaceSheet({
                 (e): e is VisitEntryItem & { score: number } => e.score !== null,
               );
               const visitAvg = computeAverage(scoredEntries);
-              const entryUserIds = new Set(visit.entries.map((e) => e.userId));
-              const availableMembers =
-                groupMembers.length > 0
-                  ? groupMembers
-                  : [
-                      {
-                        id: currentUserId,
-                        name: currentUserName,
-                        email: "",
-                        accentColor: currentUserAccent,
-                        role: "owner" as const,
-                      },
-                    ];
-              const missingMembers = availableMembers.filter((m) => !entryUserIds.has(m.id));
-              const isEditingThis = editingTarget?.visitId === visit.id;
-              const editingHasExisting = isEditingThis
-                ? entryUserIds.has(editingTarget.userId)
-                : false;
-              const editingColor = isEditingThis
-                ? accentCssVar(editingTarget.userAccent)
-                : myColor;
+              const hasMyEntry = visit.entries.some((entry) => entry.userId === currentUserId);
+              const isEditingThis = editingVisitId === visit.id;
               const isEditingDate = editingDateVisitId === visit.id;
               const isUploadingHere = uploadingPhotoKey === visit.id;
               const captionVal = photoCaptions[visit.id] ?? "";
@@ -1299,17 +1262,14 @@ export function PlaceSheet({
                     <div className="flex flex-col gap-2">
                       {visit.entries.map((entry) => {
                         const color = accentCssVar(entry.userAccent);
-                        const isBeingEdited =
-                          isEditingThis && editingTarget?.userId === entry.userId;
-                        // The editor below replaces this card while it is open
-                        if (isBeingEdited) return null;
+                        const isMine = entry.userId === currentUserId;
+                        if (isMine && isEditingThis) return null;
                         return (
                           <div
                             key={entry.id}
                             className="flex flex-col gap-1.5 rounded-xl px-3 py-2.5"
                             style={{
                               backgroundColor: "var(--surface)",
-                              outline: isBeingEdited ? `2px solid ${color}` : undefined,
                             }}
                           >
                             <div className="flex items-center justify-between gap-2 text-[13px] font-bold">
@@ -1320,25 +1280,21 @@ export function PlaceSheet({
                                     <span className="tabular" style={{ color }}>
                                       {formatScore(entry.score)} / 10
                                     </span>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        startEditingEntry(visit, {
-                                          userId: entry.userId,
-                                          userName: entry.userName,
-                                          userAccent: entry.userAccent,
-                                        })
-                                      }
-                                      aria-label={`Editar comida de ${entry.userName}`}
-                                      title={`Editar comida de ${entry.userName}`}
-                                      className="pressable inline-flex h-6 w-6 items-center justify-center rounded-md"
-                                      style={{
-                                        backgroundColor: "var(--pill-bg)",
-                                        color: "var(--fg-muted)",
-                                      }}
-                                    >
-                                      <Pencil className="h-3 w-3" />
-                                    </button>
+                                    {isMine && (
+                                      <button
+                                        type="button"
+                                        onClick={() => startEditingEntry(visit)}
+                                        aria-label={`Editar comida de ${entry.userName}`}
+                                        title={`Editar comida de ${entry.userName}`}
+                                        className="pressable inline-flex h-6 w-6 items-center justify-center rounded-md"
+                                        style={{
+                                          backgroundColor: "var(--pill-bg)",
+                                          color: "var(--fg-muted)",
+                                        }}
+                                      >
+                                        <Pencil className="h-3 w-3" />
+                                      </button>
+                                    )}
                                   </>
                                 ) : (
                                   <>
@@ -1350,24 +1306,20 @@ export function PlaceSheet({
                                         Antes: {formatScore(entry.legacyScore)}
                                       </span>
                                     )}
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        startEditingEntry(visit, {
-                                          userId: entry.userId,
-                                          userName: entry.userName,
-                                          userAccent: entry.userAccent,
-                                        })
-                                      }
-                                      className="pressable rounded-full border-2 px-2.5 py-0.5 text-[11.5px] font-bold"
-                                      style={{
-                                        borderColor: color,
-                                        color,
-                                        backgroundColor: "var(--bg)",
-                                      }}
-                                    >
-                                      Puntuar
-                                    </button>
+                                    {isMine && (
+                                      <button
+                                        type="button"
+                                        onClick={() => startEditingEntry(visit)}
+                                        className="pressable rounded-full border-2 px-2.5 py-0.5 text-[11.5px] font-bold"
+                                        style={{
+                                          borderColor: color,
+                                          color,
+                                          backgroundColor: "var(--bg)",
+                                        }}
+                                      >
+                                        Puntuar
+                                      </button>
+                                    )}
                                   </>
                                 )}
                               </div>
@@ -1398,17 +1350,13 @@ export function PlaceSheet({
                     </div>
                   )}
 
-                  {isEditingThis && editingTarget && (
+                  {isEditingThis && (
                     <VisitEntryEditor
                       visitId={visit.id}
-                      title={editingTarget.userName}
-                      dishLabel={
-                        editingTarget.userId === currentUserId
-                          ? "Qué comiste"
-                          : `Qué comió ${editingTarget.userName}`
-                      }
+                      title={currentUserName}
+                      dishLabel="Qué comiste"
                       dishPlaceholder={dishPlaceholder}
-                      color={editingColor}
+                      color={myColor}
                       serviceType={place.serviceType}
                       legacyHint={entryLegacyHint}
                       dish={entryDish}
@@ -1417,46 +1365,26 @@ export function PlaceSheet({
                       onScoresChange={setEntryScores}
                       note={entryNote}
                       onNoteChange={setEntryNote}
-                      canDelete={editingHasExisting}
+                      canDelete={hasMyEntry}
                       busy={busy}
                       onDelete={handleDeleteEntry}
                       onCancel={() => {
-                        setEditingTarget(null);
+                        setEditingVisitId(null);
                         setEntryLegacyHint(null);
                       }}
                       onSave={handleSaveEntry}
                     />
                   )}
 
-                  {/* Quick buttons to add missing group members' entries on this visit */}
-                  {!isEditingThis && missingMembers.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {missingMembers.map((member) => {
-                        const memberColor = accentCssVar(member.accentColor);
-                        const isMe = member.id === currentUserId;
-                        return (
-                          <button
-                            key={member.id}
-                            type="button"
-                            onClick={() =>
-                              startEditingEntry(visit, {
-                                userId: member.id,
-                                userName: member.name,
-                                userAccent: member.accentColor,
-                              })
-                            }
-                            className="pressable rounded-full border-2 px-3 py-1 text-[12px] font-bold"
-                            style={{
-                              borderColor: isMe ? memberColor : "var(--border-soft)",
-                              backgroundColor: "var(--surface)",
-                              color: isMe ? memberColor : "var(--fg)",
-                            }}
-                          >
-                            {isMe ? "+ Sumar lo que comí" : `+ Sumar de ${member.name}`}
-                          </button>
-                        );
-                      })}
-                    </div>
+                  {!isEditingThis && !hasMyEntry && (
+                    <button
+                      type="button"
+                      onClick={() => startEditingEntry(visit)}
+                      className="pressable self-start rounded-full border-2 px-3 py-1 text-[12px] font-bold"
+                      style={{ borderColor: myColor, backgroundColor: "var(--surface)", color: myColor }}
+                    >
+                      + Sumar lo que comí
+                    </button>
                   )}
 
                   {/* Visit Photos */}

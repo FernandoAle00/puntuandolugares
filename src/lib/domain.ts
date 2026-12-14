@@ -228,7 +228,7 @@ export type UpdatePlaceInput = z.infer<typeof updatePlaceSchema>;
 export type UpsertRatingInput = z.infer<typeof upsertRatingSchema>;
 export type CreateVisitInput = z.infer<typeof createVisitSchema>;
 export type UpdateVisitInput = z.infer<typeof updateVisitSchema>;
-export type UpsertVisitEntryInput = z.infer<typeof upsertVisitEntrySchema>;
+export type UpsertVisitEntryInput = Omit<z.infer<typeof upsertVisitEntrySchema>, "userId">;
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 
 export interface UserSummary {

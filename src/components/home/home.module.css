@@ -364,7 +364,7 @@
 @media (width < 48rem) {
   .guide {
     width: 100%;
-    padding: 0 17px calc(148px + env(safe-area-inset-bottom, 0px));
+    padding: 0 17px calc(82px + env(safe-area-inset-bottom, 0px));
   }
 
   .header {
@@ -397,21 +397,12 @@
 
   .add {
     position: fixed;
-    right: 16px;
-    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
-    width: 50px;
-    height: 50px;
+    right: 8px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    width: 44px;
+    height: 44px;
     padding: 0;
-    border-radius: 16px;
-    box-shadow: 0 4px 20px #0003;
-  }
-
-  /* Mantiene el último puntaje visible por encima del botón de alta. */
-  .sections::before {
-    content: "";
-    position: absolute;
-    inset: -84px 0 100%;
-    background: linear-gradient(transparent, var(--bg) 25%);
+    border-radius: 14px;
   }
 
   .sections {
@@ -420,7 +411,7 @@
     z-index: 30;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    padding: 4px 2px calc(4px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 60px calc(4px + env(safe-area-inset-bottom, 0px)) 2px;
     gap: 0;
     border-top: 1px solid var(--border-soft);
     background: var(--bg);

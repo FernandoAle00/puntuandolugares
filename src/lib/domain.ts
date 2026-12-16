@@ -277,6 +277,7 @@ export interface PlacePhotoEntry {
   kind: PhotoKind;
   url: string;
   caption: string;
+  uploadedById: string | null;
   uploadedBy: string | null;
   createdAt: string;
 }

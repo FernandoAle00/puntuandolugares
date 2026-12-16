@@ -610,6 +610,7 @@ describe("rating calculations, visits, and filtering", () => {
             kind: "next_order",
             url: "/api/photos/ph-next-1",
             caption: "Volcán de dulce de leche",
+            uploadedById: "u1",
             uploadedBy: "Fer",
             createdAt: "2026-11-26T20:00:00.000Z",
           },

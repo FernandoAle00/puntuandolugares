@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import sharp from "sharp";
 
 export const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -82,14 +83,46 @@ export async function readPhotoBuffer(filename: string): Promise<Buffer | null> 
   }
 }
 
+function thumbnailName(filename: string) {
+  return filename + ".thumb.webp";
+}
+
+// Generate once on first view, including photos uploaded before thumbnails existed.
+export async function readThumbnail(filename: string): Promise<Buffer | null> {
+  const name = thumbnailName(filename);
+  const cached = await readPhotoBuffer(name);
+  if (cached) return cached;
+
+  const original = await readPhotoBuffer(filename);
+  if (!original) return null;
+
+  const thumbnail = await sharp(original, { limitInputPixels: 64_000_000 })
+    .autoOrient()
+    .resize(360, 360, { withoutEnlargement: true })
+    .webp({ quality: 80 })
+    .toBuffer();
+
+  const target = path.join(getUploadsDir(), name);
+  const temp = target + "." + crypto.randomUUID();
+  try {
+    await fs.writeFile(temp, thumbnail);
+    await fs.rename(temp, target);
+  } catch (error) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    console.warn("No se pudo guardar la miniatura", error);
+  }
+  return thumbnail;
+}
+
 export async function removePhotoFile(filename: string): Promise<void> {
   if (filename.includes("/") || filename.includes("\\") || filename.includes("..")) {
     return;
   }
-  const fullPath = path.join(getUploadsDir(), filename);
-  try {
-    await fs.unlink(fullPath);
-  } catch {
-    // Ignore missing file on disk
-  }
+  await Promise.all([filename, thumbnailName(filename)].map(async (name) => {
+    try {
+      await fs.rm(path.join(getUploadsDir(), name), { force: true });
+    } catch (error) {
+      console.warn("No se pudo eliminar el archivo de foto", error);
+    }
+  }));
 }

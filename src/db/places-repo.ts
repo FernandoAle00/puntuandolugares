@@ -115,6 +115,7 @@ export async function listPlacesForUser(
         placeId: placePhoto.placeId,
         visitId: placePhoto.visitId,
         kind: placePhoto.kind,
+        userId: placePhoto.userId,
         caption: placePhoto.caption,
         createdAt: placePhoto.createdAt,
         userName: user.name,
@@ -178,6 +179,7 @@ export async function listPlacesForUser(
       kind: row.kind,
       url: `/api/photos/${row.id}`,
       caption: row.caption,
+      uploadedById: row.userId,
       uploadedBy: row.userName ?? null,
       createdAt: row.createdAt.toISOString(),
     };
@@ -244,6 +246,7 @@ export async function getPlaceWithRatings(placeId: string): Promise<PlaceWithRat
         id: placePhoto.id,
         visitId: placePhoto.visitId,
         kind: placePhoto.kind,
+        userId: placePhoto.userId,
         caption: placePhoto.caption,
         createdAt: placePhoto.createdAt,
         userName: user.name,
@@ -304,6 +307,7 @@ export async function getPlaceWithRatings(placeId: string): Promise<PlaceWithRat
     kind: ph.kind,
     url: `/api/photos/${ph.id}`,
     caption: ph.caption,
+    uploadedById: ph.userId,
     uploadedBy: ph.userName ?? null,
     createdAt: ph.createdAt.toISOString(),
   }));
@@ -449,12 +453,17 @@ export async function deletePlaceRecord(
   const allowed = await isUserInGroup(userId, existing.groupId);
   if (!allowed) return "forbidden";
 
-  const photos = await db
-    .select({ filename: placePhoto.filename })
-    .from(placePhoto)
-    .where(eq(placePhoto.placeId, placeId));
+  const photos = await db.transaction(async (tx) => {
+    const files = await tx
+      .select({ filename: placePhoto.filename, userId: placePhoto.userId })
+      .from(placePhoto)
+      .where(eq(placePhoto.placeId, placeId));
 
-  await db.delete(place).where(eq(place.id, placeId));
+    if (files.some((file) => file.userId !== userId)) return null;
+    await tx.delete(place).where(eq(place.id, placeId));
+    return files;
+  });
+  if (!photos) return "forbidden";
 
   for (const ph of photos) {
     await removePhotoFile(ph.filename);
@@ -867,7 +876,10 @@ export async function deleteAuthorizedPhoto(
   const found = await getAuthorizedPhoto(photoId, userId);
   if (found.status !== "ok") return found;
 
-  await db.delete(placePhoto).where(eq(placePhoto.id, photoId));
+  const [deleted] = await db.delete(placePhoto)
+    .where(and(eq(placePhoto.id, photoId), eq(placePhoto.userId, userId)))
+    .returning({ id: placePhoto.id });
+  if (!deleted) return { status: "forbidden" };
   await removePhotoFile(found.filename);
 
   const updated = await getPlaceWithRatings(found.placeId);

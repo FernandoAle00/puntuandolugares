@@ -16,6 +16,7 @@ import {
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { CategoryScorePicker, ScoreBreakdownGrid } from "@/components/category-score-picker";
 import { VisitEntryEditor } from "@/components/visit-entry-editor";
+import { preparePhotoUpload } from "@/lib/prepare-photo-upload";
 import type { AccentColor, MealType, PhotoKind, ServiceType } from "@/db/schema";
 import {
   buildGoogleMapsUrl,
@@ -500,7 +501,7 @@ export function PlaceSheet({
 
     try {
       const fd = new FormData();
-      fd.append("file", file);
+      fd.append("file", await preparePhotoUpload(file));
       fd.append("kind", options.kind);
       if (options.visitId) {
         fd.append("visitId", options.visitId);
@@ -533,6 +534,22 @@ export function PlaceSheet({
       uploadingPhotoRef.current = false;
       setUploadingPhotoKey(null);
     }
+  }
+
+  function renderDeletePhotoButton(photo: PlacePhotoEntry) {
+    if (photo.uploadedById !== currentUserId) return null;
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => handleDeletePhoto(photo.id)}
+        aria-label={photo.kind === "next_order" ? "Borrar foto de próxima vez" : "Borrar foto"}
+        className="pressable absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full"
+        style={{ backgroundColor: "rgba(0,0,0,0.68)", color: "#ffffff" }}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    );
   }
 
   async function handleDeletePhoto(photoId: string) {
@@ -804,7 +821,7 @@ export function PlaceSheet({
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={photo.url}
+                        src={`${photo.url}?size=thumb`}
                         alt={photo.caption || `Foto para la próxima vez en ${place.name}`}
                         className="h-full w-full object-cover"
                         loading="lazy"
@@ -818,16 +835,7 @@ export function PlaceSheet({
                         </span>
                       )}
                     </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleDeletePhoto(photo.id)}
-                      aria-label="Borrar foto de próxima vez"
-                      className="pressable absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full"
-                      style={{ backgroundColor: "rgba(0,0,0,0.68)", color: "#ffffff" }}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
+                    {renderDeletePhotoButton(photo)}
                   </div>
                 ))}
               </div>
@@ -964,16 +972,22 @@ export function PlaceSheet({
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-1">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleDeletePlace}
-                className="pressable inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-bold"
-                style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)" }}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {confirmDelete ? "Confirmar borrado" : "Eliminar lugar"}
-              </button>
+              {place.photos.some((photo) => photo.uploadedById !== currentUserId) ? (
+                <span className="text-xs" style={{ color: "var(--fg-muted)" }}>
+                  No podés eliminar el lugar mientras tenga fotos de otras personas.
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleDeletePlace}
+                  className="pressable inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-bold"
+                  style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)" }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {confirmDelete ? "Confirmar borrado" : "Eliminar lugar"}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1408,22 +1422,13 @@ export function PlaceSheet({
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
-                                src={photo.url}
+                                src={`${photo.url}?size=thumb`}
                                 alt={photo.caption || `Foto de ${place.name}`}
                                 className="h-full w-full object-cover"
                                 loading="lazy"
                               />
                             </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleDeletePhoto(photo.id)}
-                              aria-label="Borrar foto"
-                              className="pressable absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full"
-                              style={{ backgroundColor: "rgba(0,0,0,0.68)", color: "#ffffff" }}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
+                            {renderDeletePhotoButton(photo)}
                           </div>
                         ))}
                       </div>
@@ -1497,22 +1502,13 @@ export function PlaceSheet({
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={photo.url}
+                      src={`${photo.url}?size=thumb`}
                       alt={photo.caption || `Foto de ${place.name}`}
                       className="h-full w-full object-cover"
                       loading="lazy"
                     />
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleDeletePhoto(photo.id)}
-                    aria-label="Borrar foto"
-                    className="pressable absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full"
-                    style={{ backgroundColor: "rgba(0,0,0,0.68)", color: "#ffffff" }}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+                  {renderDeletePhotoButton(photo)}
                 </div>
               ))}
             </div>

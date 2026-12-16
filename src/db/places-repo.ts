@@ -843,21 +843,20 @@ export async function getAuthorizedPhoto(
 > {
   const [row] = await db
     .select({
-      id: placePhoto.id,
+      membership: groupMember.id,
       placeId: placePhoto.placeId,
       filename: placePhoto.filename,
       mimeType: placePhoto.mimeType,
-      groupId: place.groupId,
     })
     .from(placePhoto)
     .innerJoin(place, eq(placePhoto.placeId, place.id))
+    .leftJoin(groupMember, and(eq(groupMember.groupId, place.groupId), eq(groupMember.userId, userId)))
     .where(eq(placePhoto.id, photoId))
     .limit(1);
 
   if (!row) return { status: "not_found" };
 
-  const allowed = await isUserInGroup(userId, row.groupId);
-  if (!allowed) return { status: "forbidden" };
+  if (!row.membership) return { status: "forbidden" };
 
   return {
     status: "ok",
@@ -876,7 +875,8 @@ export async function deleteAuthorizedPhoto(
   const found = await getAuthorizedPhoto(photoId, userId);
   if (found.status !== "ok") return found;
 
-  const [deleted] = await db.delete(placePhoto)
+  const [deleted] = await db
+    .delete(placePhoto)
     .where(and(eq(placePhoto.id, photoId), eq(placePhoto.userId, userId)))
     .returning({ id: placePhoto.id });
   if (!deleted) return { status: "forbidden" };

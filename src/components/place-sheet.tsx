@@ -26,6 +26,7 @@ import {
   formatScore,
   formatVisitDate,
   getTodayIsoDate,
+  MAX_PHOTO_BYTES,
   MEAL_LABELS,
   MEALS,
   SERVICE_FULL_LABELS,
@@ -500,8 +501,13 @@ export function PlaceSheet({
     setError(null);
 
     try {
+      const upload = await preparePhotoUpload(file);
+      if (upload.size > MAX_PHOTO_BYTES) {
+        setError("La foto supera los 5 MB");
+        return;
+      }
       const fd = new FormData();
-      fd.append("file", await preparePhotoUpload(file));
+      fd.append("file", upload);
       fd.append("kind", options.kind);
       if (options.visitId) {
         fd.append("visitId", options.visitId);
@@ -824,7 +830,7 @@ export function PlaceSheet({
                         src={`${photo.url}?size=thumb`}
                         alt={photo.caption || `Foto para la próxima vez en ${place.name}`}
                         className="h-full w-full object-cover"
-                        loading="lazy"
+                        loading="lazy" decoding="async"
                       />
                       {photo.caption && (
                         <span
@@ -1425,7 +1431,7 @@ export function PlaceSheet({
                                 src={`${photo.url}?size=thumb`}
                                 alt={photo.caption || `Foto de ${place.name}`}
                                 className="h-full w-full object-cover"
-                                loading="lazy"
+                                loading="lazy" decoding="async"
                               />
                             </button>
                             {renderDeletePhotoButton(photo)}
@@ -1505,7 +1511,7 @@ export function PlaceSheet({
                       src={`${photo.url}?size=thumb`}
                       alt={photo.caption || `Foto de ${place.name}`}
                       className="h-full w-full object-cover"
-                      loading="lazy"
+                      loading="lazy" decoding="async"
                     />
                   </button>
                   {renderDeletePhotoButton(photo)}
@@ -1542,7 +1548,7 @@ export function PlaceSheet({
           </button>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={lightboxPhoto.url}
+            src={`${lightboxPhoto.url}?size=view`}
             alt={lightboxPhoto.caption || place.name}
             className="max-h-[80dvh] max-w-full rounded-2xl object-contain"
             onClick={(e) => e.stopPropagation()}

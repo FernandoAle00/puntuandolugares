@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { AccentColor, GroupRole, MealType, PhotoKind, ServiceType } from "@/db/schema";
 
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+
 export const MEALS: readonly MealType[] = [
   "desayuno",
   "almuerzo",

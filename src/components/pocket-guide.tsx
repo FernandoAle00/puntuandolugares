@@ -453,7 +453,8 @@ export function PocketGuide({
 
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={activePhoto.url}
+                key={activePhoto.id}
+                src={`${activePhoto.url}?size=view`}
                 alt={activePhoto.caption || lightbox.placeName}
                 className="max-h-[78dvh] max-w-full rounded-2xl object-contain"
               />

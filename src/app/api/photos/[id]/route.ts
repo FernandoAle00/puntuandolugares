@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { deleteAuthorizedPhoto, getAuthorizedPhoto } from "@/db/places-repo";
-import { readPhotoBuffer, readThumbnail } from "@/lib/photos";
+import { readPhotoBuffer, readPhotoVariant } from "@/lib/photos";
 import { requireSession } from "@/lib/session";
 
 interface RouteContext {
@@ -22,21 +22,26 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
   }
 
-  const small = new URL(request.url).searchParams.get("size") === "thumb";
-  const thumbnail = small
-    ? await readThumbnail(found.filename).catch(() => null)
+  const size = new URL(request.url).searchParams.get("size");
+  const variant = size === "thumb" || size === "view";
+  const photo = variant
+    ? await readPhotoVariant(found.filename, found.mimeType, size).catch(() => null)
     : null;
-  const buffer = thumbnail ?? await readPhotoBuffer(found.filename);
+  const buffer = photo?.buffer ?? (await readPhotoBuffer(found.filename));
   if (!buffer) {
     return NextResponse.json({ error: "Archivo no encontrado" }, { status: 404 });
   }
 
-  return new NextResponse(new Uint8Array(buffer), {
+  const body = buffer.buffer instanceof ArrayBuffer
+    ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+    : new Uint8Array(buffer);
+  return new NextResponse(body, {
     status: 200,
     headers: {
-      "Content-Type": thumbnail ? "image/webp" : found.mimeType,
+      "Content-Type": photo?.mimeType ?? found.mimeType,
       "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, max-age=31536000, immutable",
+      "Cache-Control": variant && !photo ? "private, no-store" : "private, max-age=300",
+      Vary: "Cookie",
     },
   });
 }

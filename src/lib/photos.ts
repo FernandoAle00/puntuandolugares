@@ -3,8 +3,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 
-export const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
-
 interface DetectedImage {
   mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/avif";
   ext: "jpg" | "png" | "webp" | "avif";
@@ -83,42 +81,64 @@ export async function readPhotoBuffer(filename: string): Promise<Buffer | null> 
   }
 }
 
-function thumbnailName(filename: string) {
-  return filename + ".thumb.webp";
+type PhotoSize = "thumb" | "view";
+type PhotoData = { buffer: Buffer; mimeType: string };
+const pending = new Map<string, Promise<PhotoData | null>>();
+
+function variantName(filename: string, size: PhotoSize) {
+  return filename + "." + size + ".webp";
 }
 
-// Generate once on first view, including photos uploaded before thumbnails existed.
-export async function readThumbnail(filename: string): Promise<Buffer | null> {
-  const name = thumbnailName(filename);
+// Share work when several group members open the same uncached photo.
+export function readPhotoVariant(filename: string, mimeType: string, size: PhotoSize) {
+  const name = variantName(filename, size);
+  const existing = pending.get(name);
+  if (existing) return existing;
+  const result = loadVariant(filename, mimeType, size, name).finally(() => pending.delete(name));
+  pending.set(name, result);
+  return result;
+}
+
+async function loadVariant(
+  filename: string,
+  mimeType: string,
+  size: PhotoSize,
+  name: string,
+): Promise<PhotoData | null> {
   const cached = await readPhotoBuffer(name);
-  if (cached) return cached;
+  if (cached) return { buffer: cached, mimeType: "image/webp" };
 
   const original = await readPhotoBuffer(filename);
   if (!original) return null;
+  if (size === "view" && original.length <= 512 * 1024) {
+    return { buffer: original, mimeType };
+  }
 
-  const thumbnail = await sharp(original, { limitInputPixels: 64_000_000 })
-    .autoOrient()
-    .resize(360, 360, { withoutEnlargement: true })
-    .webp({ quality: 80 })
-    .toBuffer();
+  const image = sharp(original, { limitInputPixels: 64_000_000 }).autoOrient();
+  const buffer = await (size === "thumb"
+    ? image.resize(360, 360, { withoutEnlargement: true }).webp({ quality: 80 })
+    : image.resize(1600, 1600, { fit: "inside", withoutEnlargement: true }).webp({ quality: 85 })
+  ).toBuffer();
 
   const target = path.join(getUploadsDir(), name);
   const temp = target + "." + crypto.randomUUID();
   try {
-    await fs.writeFile(temp, thumbnail);
+    await fs.writeFile(temp, buffer);
     await fs.rename(temp, target);
   } catch (error) {
     await fs.rm(temp, { force: true }).catch(() => {});
     console.warn("No se pudo guardar la miniatura", error);
   }
-  return thumbnail;
+  return { buffer, mimeType: "image/webp" };
 }
 
 export async function removePhotoFile(filename: string): Promise<void> {
   if (filename.includes("/") || filename.includes("\\") || filename.includes("..")) {
     return;
   }
-  await Promise.all([filename, thumbnailName(filename)].map(async (name) => {
+  const files = [filename, variantName(filename, "thumb"), variantName(filename, "view")];
+  await Promise.all(files.map(async (name) => {
+    await pending.get(name)?.catch(() => null);
     try {
       await fs.rm(path.join(getUploadsDir(), name), { force: true });
     } catch (error) {

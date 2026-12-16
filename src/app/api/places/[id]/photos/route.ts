@@ -3,10 +3,9 @@ import { addPlacePhotoRecord, isUserInGroup } from "@/db/places-repo";
 import { db } from "@/db";
 import { place } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { photoKindSchema } from "@/lib/domain";
+import { MAX_PHOTO_BYTES, photoKindSchema } from "@/lib/domain";
 import {
   detectImageFormat,
-  MAX_PHOTO_BYTES,
   removePhotoFile,
   savePhotoBuffer,
 } from "@/lib/photos";
@@ -36,6 +35,11 @@ export async function POST(request: Request, context: RouteContext) {
   const allowed = await isUserInGroup(session.user.id, targetPlace.groupId);
   if (!allowed) {
     return NextResponse.json({ error: "Sin acceso a este lugar" }, { status: 403 });
+  }
+
+  // Allow room for multipart headers and the caption before parsing the upload.
+  if (Number(request.headers.get("content-length")) > MAX_PHOTO_BYTES + 64 * 1024) {
+    return NextResponse.json({ error: "La foto supera los 5 MB" }, { status: 413 });
   }
 
   let formData: FormData;
